@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Button &amp; Brush — a curling duel</title>
+<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAl0lEQVR4nO3Uuw2AMAxF0UxEQclSjMcMbESBFAYA/Ht+SkCJ5DK+p0lK+dqZ1q1K0yRKxUTjMAINQ5DsuAvBipsR2oLjrOJAACTsgdDjIUR2XEP0BfDG92V+nDDCA3iLS4gBGIB/ASjPsPlH1DUAQUg7b4BshDtuQVgg2n0xbgGgowKYCFOchXDFMyHhcAYiJe7FUKLMcwH/6tdyt1MkJwAAAABJRU5ErkJggg==">
+<meta name="description" content="Button &amp; Brush: a top-down curling game against the CPU. Aim, set your weight, pick the curl, and sweep it home. Four ends, hammer throws last.">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #081426; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Button and Brush curling game: aim with the mouse, hold to set the weight, release to deliver, hold again to sweep"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script src="./src/config.js"></script>
+<script src="./src/physics.js"></script>
+<script src="./src/audio.js"></script>
+<script src="./src/ai.js"></script>
+<script src="./src/art.js"></script>
+<script src="./src/game.js"></script>
+</body>
+</html>
