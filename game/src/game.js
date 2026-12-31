@@ -183,6 +183,12 @@ function updateSlide(dt) {
     for (const e of events) {
       if (e.type === 'hit') {
         sndClack(e.strength);
+        if (e.strength > 120) {
+          G.impact = {
+            x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2,
+            age: 0, strength: e.strength, seed: (rng() * 1e9) | 0,
+          };
+        }
         if (e.strength > 130) {
           spawnSpray((e.a.x + e.b.x) / 2, (e.a.y + e.b.y) / 2,
             Math.min(16, 4 + e.strength / 26), 'rgba(255,255,255,0.95)', 130);
@@ -290,6 +296,36 @@ function updateAmbient(dt) {
   if (stoneSpeed(s) === 0 || s.x > 1180) ambient = null;
 }
 
+// ---- broadcast camera ------------------------------------------------------------
+// The world layer (sheet, stones, figures) is drawn through a camera; the
+// HUD and screens stay in screen space. Aiming keeps the full sheet
+// (zoom 1, so mouse geometry is untouched); once a stone is away the
+// camera pushes in and follows it to the house, like a TV rink shot.
+function clampCam() {
+  const halfW = VIEW_W / 2 / G.cam.zoom;
+  const halfH = VIEW_H / 2 / G.cam.zoom;
+  G.cam.x = clamp(G.cam.x, halfW - 50, VIEW_W - halfW + 50);
+  G.cam.y = clamp(G.cam.y, halfH - 40, VIEW_H - halfH + 40);
+}
+
+function updateCamera(dt) {
+  let tx = 640, ty = 360, tz = 1;
+  if (G.state === 'title') { tx = 720; tz = 1.12; }
+  else if (G.state === 'slide' && G.sliding) {
+    const s = G.sliding;
+    tx = s.x + 215;                       // look ahead toward the house
+    ty = 360 + (s.y - 360) * 0.3;
+    tz = s.x < SHEET.hogX ? 1.06 : 1.45;  // push in past the hog line
+  } else if (G.state === 'settle') { tx = 850; tz = 1.32; }
+  else if (G.state === 'endScore') { tx = 838; tz = 1.3; }
+  const kp = 1 - Math.exp(-dt * 3.1);
+  const kz = 1 - Math.exp(-dt * 2.2);
+  G.cam.x = lerp(G.cam.x, tx, kp);
+  G.cam.y = lerp(G.cam.y, ty, kp);
+  G.cam.zoom = lerp(G.cam.zoom, tz, kz);
+  clampCam();
+}
+
 // ---- rendering -------------------------------------------------------------------
 function render() {
   ctx.save();
@@ -297,7 +333,12 @@ function render() {
   ctx.scale(viewScale, viewScale);
   UI.buttons = [];
 
-  ctx.drawImage(bgCanvas, 0, 0);
+  // World layer through the broadcast camera.
+  ctx.save();
+  ctx.translate(VIEW_W / 2, VIEW_H / 2);
+  ctx.scale(G.cam.zoom, G.cam.zoom);
+  ctx.translate(-G.cam.x, -G.cam.y);
+  ctx.drawImage(bgCanvas, 0, 0, VIEW_W, VIEW_H);
   drawTrails(ctx);
 
   if (G.state === 'aim') drawAimPreview(ctx);
@@ -341,7 +382,32 @@ function render() {
     }
   }
   drawParticles(ctx);
+  drawImpact(ctx);
   if (G.state === 'endScore') drawCountingRings(ctx, G.time);
+  ctx.restore(); // end of camera world layer
+
+  // Broadcast scrims: dark gradients top and bottom so the HUD and bottom
+  // bar sit on calm ground even when the camera pushes in on the ice.
+  const topScrim = ctx.createLinearGradient(0, 0, 0, 132);
+  topScrim.addColorStop(0, 'rgba(6,16,30,0.85)');
+  topScrim.addColorStop(1, 'rgba(6,16,30,0)');
+  ctx.fillStyle = topScrim;
+  ctx.fillRect(0, 0, VIEW_W, 132);
+  const botScrim = ctx.createLinearGradient(0, 556, 0, 640);
+  botScrim.addColorStop(0, 'rgba(6,16,30,0)');
+  botScrim.addColorStop(1, 'rgba(6,16,30,0.55)');
+  ctx.fillStyle = botScrim;
+  ctx.fillRect(0, 556, VIEW_W, 84);
+  // Lower-third bar behind the bottom UI, TV-graphics style: when the
+  // camera pushes in, the boards slide behind it instead of colliding
+  // with the hint, meter and curl buttons.
+  const bar = ctx.createLinearGradient(0, 634, 0, VIEW_H);
+  bar.addColorStop(0, 'rgba(6,16,30,0.72)');
+  bar.addColorStop(1, 'rgba(4,12,24,0.95)');
+  ctx.fillStyle = bar;
+  ctx.fillRect(0, 634, VIEW_W, VIEW_H - 634);
+  ctx.fillStyle = 'rgba(232,179,75,0.38)';
+  ctx.fillRect(0, 634, VIEW_W, 1.6);
 
   if (G.state !== 'title') {
     drawHud(ctx);
@@ -499,8 +565,10 @@ function placeStone(team, x, y, angle) {
 
 function setupShotScene(name) {
   resetMatch();
+  G.time = 2.35; // frozen clock: broom phase, ring pulse, all deterministic
   if (name === 'title') {
     G.state = 'title';
+    G.cam = { x: 720, y: 360, zoom: 1.12 };
     placeStone('amber', SHEET.teeX - 16, SHEET.teeY + 12, 0.7);
     placeStone('red', SHEET.teeX + 42, SHEET.teeY - 34, 2.1);
     placeStone('amber', SHEET.teeX - 62, SHEET.teeY - 58, 1.2);
@@ -514,33 +582,50 @@ function setupShotScene(name) {
     return;
   }
   if (name === 'cover') {
-    // End 3, red sweeping a draw in against amber shot stone.
+    // End 3, hammer stone at takeout contact: the red stone has just
+    // cracked into amber's shot stone, sweepers still working it, brush
+    // trail curving in from the hog line. Camera pushed in on the house,
+    // exactly where the follow-cam ends up in a real delivery.
     G.end = 3; G.score = { red: 3, amber: 2 };
     G.endScores = [{ red: 2, amber: 0 }, { red: 1, amber: 2 }];
     G.hammer = 'red'; G.turn = 'red';
-    G.stonesLeft = { red: 1, amber: 1 };
-    placeStone('amber', SHEET.teeX - 15, SHEET.teeY + 11, 0.7);   // shot stone
-    placeStone('red', SHEET.teeX + 44, SHEET.teeY - 36, 2.2);
-    placeStone('amber', SHEET.teeX - 66, SHEET.teeY - 54, 1.1);
-    placeStone('red', SHEET.teeX - 264, SHEET.teeY - 86, 0.4);    // corner guard
-    placeStone('amber', SHEET.teeX - 148, SHEET.teeY + 104, 2.8);
-    const sliding = placeStone('red', 852, 398, 1.9);
-    sliding.vx = 232; sliding.vy = -30; sliding.spin = -1; sliding.moving = true;
+    G.stonesLeft = { red: 1, amber: 0 };
+    G.cam = { x: 800, y: 356, zoom: 1.28 };
+    const shot = placeStone('amber', SHEET.teeX - 30, SHEET.teeY + 6, 0.7); // shot stone, just struck
+    shot.vx = 168; shot.vy = -44; shot.moving = true;
+    placeStone('red', SHEET.teeX + 58, SHEET.teeY - 38, 2.2);
+    placeStone('amber', SHEET.teeX + 46, SHEET.teeY - 98, 1.1);
+    placeStone('red', SHEET.teeX - 270, SHEET.teeY - 98, 0.4);    // corner guard
+    placeStone('amber', SHEET.teeX - 150, SHEET.teeY + 110, 2.8);
+    placeStone('amber', 602, 472, 1.9);                            // long guard, left frame
+    const sliding = placeStone('red', 989, 373, 1.9);
+    sliding.vx = 254; sliding.vy = -62; sliding.spin = -1; sliding.moving = true;
     G.sliding = sliding;
     G.lastThrowTeam = 'red';
     G.state = 'slide';
     G.sweeping = true; G.sweepPower = 1;
+    G.impact = { x: 1003, y: 369, age: 0.2, strength: 260, seed: 777 };
+    // Frozen spray off the contact point.
+    const sprayRand = makeRng(4242);
+    for (let i = 0; i < 16; i++) {
+      const a = sprayRand() * TAU, d = 16 + sprayRand() * 46;
+      G.particles.push({
+        x: 1003 + Math.cos(a) * d, y: 369 + Math.sin(a) * d * 0.8,
+        vx: 0, vy: 0, life: 0.1, maxLife: 0.8,
+        size: 1 + sprayRand() * 2.1, color: 'rgba(255,255,255,0.95)',
+      });
+    }
     const trail = { points: [], life: 1, closed: false };
-    for (let i = 0; i <= 30; i++) {
-      const t = i / 30;
+    for (let i = 0; i <= 34; i++) {
+      const t = i / 34;
       trail.points.push({
-        x: lerp(478, 846, t),
-        y: lerp(342, 396, t) + Math.sin(t * Math.PI) * 15,
+        x: lerp(512, 982, t),
+        y: lerp(324, 372, t) + Math.sin(t * Math.PI) * 16,
       });
     }
     G.trails = [trail];
     thrower = { x: SHEET.hogX - 26, team: 'red', alpha: 1 };
-    skipY = SHEET.teeY - 6;
+    skipY = SHEET.teeY - 8;
     return;
   }
   if (name === 'aim') {
@@ -549,6 +634,7 @@ function setupShotScene(name) {
     G.endScores = [{ red: 2, amber: 1 }];
     G.hammer = 'amber'; G.turn = 'red';
     G.stonesLeft = { red: 2, amber: 2 };
+    G.cam = { x: 640, y: 360, zoom: 1 }; // full sheet while aiming
     placeStone('amber', SHEET.teeX - 12, SHEET.teeY + 16, 0.9);
     placeStone('red', SHEET.teeX + 52, SHEET.teeY + 44, 2.4);
     placeStone('amber', SHEET.teeX - 198, SHEET.teeY - 46, 0.2);
@@ -565,11 +651,13 @@ function setupShotScene(name) {
     return;
   }
   if (name === 'score') {
-    // End 2 just scored: two red stones counting, ringed in gold.
+    // End 2 just scored: two red stones counting, ringed in gold, camera
+    // settled on the house behind the panel.
     G.end = 2; G.score = { red: 2, amber: 2 };
     G.endScores = [{ red: 0, amber: 2 }, { red: 2, amber: 0 }];
     G.hammer = 'amber'; G.turn = 'red';
     G.stonesLeft = { red: 0, amber: 0 };
+    G.cam = { x: 838, y: 360, zoom: 1.3 };
     const c1 = placeStone('red', SHEET.teeX - 10, SHEET.teeY + 8, 0.5);
     const c2 = placeStone('red', SHEET.teeX + 38, SHEET.teeY - 30, 2.0);
     placeStone('amber', SHEET.teeX - 72, SHEET.teeY + 40, 1.3);
@@ -591,24 +679,28 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.min(0.05, (now - lastTime) / 1000) * TIME_SCALE;
   lastTime = now;
-  G.time += dt;
 
   if (!G.shotMode) {
+    G.time += dt;
     if (G.state === 'title') updateAmbient(dt);
     else if (G.state === 'aim') updateAim(dt);
     else if (G.state === 'aiAim') updateAiAim(dt);
     else if (G.state === 'slide') updateSlide(dt);
     else if (G.state === 'settle') updateSettle(dt);
+    updateCamera(dt);
+    if (G.banner) { G.banner.t += dt; if (G.banner.t >= G.banner.dur) G.banner = null; }
+    if (G.toast) { G.toast.t += dt; if (G.toast.t >= G.toast.dur) G.toast = null; }
+    if (G.impact) { G.impact.age += dt; if (G.impact.age > 0.5) G.impact = null; }
+    for (const trail of G.trails) if (trail.closed) trail.life -= dt / 22;
+    G.trails = G.trails.filter((t) => t.life > 0);
+    for (const p of G.particles) {
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 130 * dt;
+    }
+    G.particles = G.particles.filter((p) => p.life < p.maxLife);
+    for (const s of G.stones) if (!s.inPlay && s.fade > 0.35) s.fade = Math.max(0.35, s.fade - dt * 1.4);
   }
-  if (G.banner) { G.banner.t += dt; if (G.banner.t >= G.banner.dur) G.banner = null; }
-  if (G.toast) { G.toast.t += dt; if (G.toast.t >= G.toast.dur) G.toast = null; }
-  for (const trail of G.trails) if (trail.closed) trail.life -= dt / 22;
-  G.trails = G.trails.filter((t) => t.life > 0);
-  for (const p of G.particles) {
-    p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 130 * dt;
-  }
-  G.particles = G.particles.filter((p) => p.life < p.maxLife);
-  for (const s of G.stones) if (!s.inPlay && s.fade > 0.35) s.fade = Math.max(0.35, s.fade - dt * 1.4);
+  // In shot mode nothing ages: the staged scene renders identically
+  // whenever the screenshot is taken.
 
   const maxSpeed = G.stones.reduce((m, s) => Math.max(m, s.inPlay ? stoneSpeed(s) : 0), 0);
   updateLoops(maxSpeed, G.sweeping ? G.sweepPower : 0);

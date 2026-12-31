@@ -23,8 +23,8 @@ const SHEET = {
   buttonR: 12,
 };
 const STONE_R = 13.5;       // physics radius — do not change (balance)
-const STONE_VIS_R = 15.8;   // drawn radius: a touch larger so stones and
-                            // team colours read at thumbnail size
+const STONE_VIS_R = 17.6;   // drawn radius: chunky, so stones and team
+                            // colours read instantly at thumbnail size
 
 // ---- physics --------------------------------------------------------------
 const PHYS = {
@@ -121,6 +121,8 @@ const G = {
   sweepPower: 0,              // 0..1 visual intensity
   trails: [],                 // brush trails: {points:[{x,y}], life}
   particles: [],              // ice spray / sparkles
+  impact: null,               // {x, y, age, strength} stone-contact burst
+  cam: { x: 640, y: 360, zoom: 1 }, // broadcast camera over the sheet
   banner: null,               // {title, sub, t, dur, color}
   toast: null,                // {text, t, dur}
   settleTimer: 0,
@@ -145,6 +147,7 @@ function resetMatch() {
   G.winner = null;
   G.trails = [];
   G.particles = [];
+  G.impact = null;
   G.banner = null;
   G.toast = null;
 }

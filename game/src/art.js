@@ -26,10 +26,13 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // ---- pre-rendered arena + ice ---------------------------------------------
+// Rendered at 2x so the broadcast camera can push in on the house and the
+// ice stays crisp; drawn scaled down to logical size every frame.
 function buildBackground() {
   bgCanvas = document.createElement('canvas');
-  bgCanvas.width = VIEW_W; bgCanvas.height = VIEW_H;
+  bgCanvas.width = VIEW_W * 2; bgCanvas.height = VIEW_H * 2;
   const c = bgCanvas.getContext('2d');
+  c.scale(2, 2);
   const rand = makeRng(112358);
 
   // Arena surround: deep navy with a soft radial glow over the sheet.
@@ -44,6 +47,26 @@ function buildBackground() {
   glow.addColorStop(1, 'rgba(140,190,235,0)');
   c.fillStyle = glow;
   c.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // Overhead rig: two light cones raking down to the sheet, the way a
+  // televised rink is lit. Very subtle — depth, not fog.
+  for (const [apexX, footX] of [[300, 470], [980, 900]]) {
+    const cone = c.createLinearGradient(0, 0, 0, 580);
+    cone.addColorStop(0, 'rgba(210,235,255,0.13)');
+    cone.addColorStop(1, 'rgba(210,235,255,0)');
+    c.fillStyle = cone;
+    c.beginPath();
+    c.moveTo(apexX - 26, -10); c.lineTo(apexX + 26, -10);
+    c.lineTo(footX + 300, 580); c.lineTo(footX - 300, 580);
+    c.closePath(); c.fill();
+    // The lamp itself: a bright bar with a halo.
+    c.save();
+    c.shadowColor = 'rgba(190,225,255,0.9)';
+    c.shadowBlur = 22;
+    c.fillStyle = 'rgba(235,248,255,0.95)';
+    roundRect(c, apexX - 34, 2, 68, 7, 3.5); c.fill();
+    c.restore();
+  }
 
   drawCrowd(c, rand, 104, 3);   // top stands
   drawCrowd(c, rand, 596, 3);   // bottom stands
@@ -81,6 +104,29 @@ function buildBackground() {
   houseGlow.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = houseGlow;
   c.fillRect(40, 146, 1200, 428);
+  // Cool blue depth toward the house end, warm-neutral at the hack end:
+  // the sheet has a direction, like a broadcast rink shot.
+  const tint = c.createLinearGradient(40, 0, 1240, 0);
+  tint.addColorStop(0, 'rgba(255,244,220,0.05)');
+  tint.addColorStop(0.55, 'rgba(120,175,230,0)');
+  tint.addColorStop(1, 'rgba(70,140,215,0.13)');
+  c.fillStyle = tint;
+  c.fillRect(40, 146, 1200, 428);
+  // Long reflection streaks under the house — polished ice mirroring the
+  // rig lights and the rings above it.
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 26; i++) {
+    const x = SHEET.teeX - 190 + rand() * 380;
+    const len = 60 + rand() * 150;
+    const y0 = SHEET.teeY + 40 + rand() * 60;
+    const rg = c.createLinearGradient(0, y0, 0, y0 + len);
+    rg.addColorStop(0, `rgba(255,255,255,${0.05 + rand() * 0.06})`);
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = rg;
+    c.fillRect(x, y0, 3 + rand() * 7, len);
+  }
+  c.restore();
 
   drawCenterCrest(c);
   drawHouseAndLines(c);
@@ -117,18 +163,37 @@ function buildBackground() {
 function drawCrowd(c, rand, topY, rows) {
   const coats = ['#33506e', '#5e3a3a', '#3a5e4a', '#6e5a33', '#4a3a5e', '#74584a', '#2e4a5e', '#8a8f96'];
   const skins = ['#e8c39a', '#c98d5f', '#8a5a3a', '#f0d0b0'];
+  // Tier band behind the seats, darker at the back, so the stands read as
+  // raked seating with depth rather than dots on navy.
+  const tier = c.createLinearGradient(0, topY - 12, 0, topY + rows * 13 + 8);
+  tier.addColorStop(0, 'rgba(4,12,24,0.55)');
+  tier.addColorStop(1, 'rgba(30,58,92,0.10)');
+  c.fillStyle = tier;
+  c.fillRect(0, topY - 12, VIEW_W, rows * 13 + 20);
   for (let row = 0; row < rows; row++) {
     const y = topY + row * 13;
+    // Back rows smaller and dimmer, front rows larger and brighter.
+    const depth = 0.78 + row * 0.17;
+    const dim = 0.55 + row * 0.22;
     for (let x = 26 + (row % 2) * 9; x < VIEW_W - 20; x += 17) {
       if (rand() < 0.14) continue; // empty seats
       const jx = x + (rand() - 0.5) * 5;
+      c.globalAlpha = dim;
       c.fillStyle = coats[(rand() * coats.length) | 0];
-      c.beginPath(); c.arc(jx, y + 5, 5.2, Math.PI, 0); c.fill();       // shoulders
+      c.beginPath(); c.arc(jx, y + 5 * depth, 5.2 * depth, Math.PI, 0); c.fill(); // shoulders
       c.fillStyle = skins[(rand() * skins.length) | 0];
-      c.beginPath(); c.arc(jx, y, 3.4, 0, TAU); c.fill();               // head
-      if (rand() < 0.3) {                                                // team scarf
+      c.beginPath(); c.arc(jx, y, 3.4 * depth, 0, TAU); c.fill();               // head
+      if (rand() < 0.3) {                                                         // team scarf
         c.fillStyle = rand() < 0.5 ? COL.red : COL.amber;
-        c.fillRect(jx - 3.4, y + 2.6, 6.8, 2.2);
+        c.fillRect(jx - 3.4 * depth, y + 2.6 * depth, 6.8 * depth, 2.2 * depth);
+      }
+      c.globalAlpha = 1;
+    }
+    // Aisle lights: a dotted gold line along the front of each tier.
+    if (row === rows - 1) {
+      c.fillStyle = 'rgba(232,179,75,0.5)';
+      for (let x = 40; x < VIEW_W - 30; x += 64) {
+        c.beginPath(); c.arc(x, y + 11, 1.6, 0, TAU); c.fill();
       }
     }
   }
@@ -141,29 +206,29 @@ function drawCenterCrest(c) {
   const cx = 648, cy = SHEET.centerY;
   c.save();
   c.translate(cx, cy);
-  c.strokeStyle = 'rgba(23,54,92,0.16)';
-  c.lineWidth = 10;
-  c.beginPath(); c.arc(0, 0, 118, 0, TAU); c.stroke();
-  c.strokeStyle = 'rgba(201,58,50,0.13)';
-  c.lineWidth = 4;
-  c.beginPath(); c.arc(0, 0, 100, 0, TAU); c.stroke();
-  // Crossed brooms.
   c.strokeStyle = 'rgba(23,54,92,0.20)';
-  c.lineWidth = 7; c.lineCap = 'round';
+  c.lineWidth = 13;
+  c.beginPath(); c.arc(0, 0, 134, 0, TAU); c.stroke();
+  c.strokeStyle = 'rgba(201,58,50,0.17)';
+  c.lineWidth = 5;
+  c.beginPath(); c.arc(0, 0, 114, 0, TAU); c.stroke();
+  // Crossed brooms.
+  c.strokeStyle = 'rgba(23,54,92,0.24)';
+  c.lineWidth = 8; c.lineCap = 'round';
   for (const dir of [-1, 1]) {
     c.beginPath();
-    c.moveTo(dir * -52, 58);
-    c.lineTo(dir * 52, -58);
+    c.moveTo(dir * -60, 66);
+    c.lineTo(dir * 60, -66);
     c.stroke();
-    c.fillStyle = 'rgba(23,54,92,0.20)';
+    c.fillStyle = 'rgba(23,54,92,0.24)';
     c.save();
-    c.translate(dir * 58, -64);
+    c.translate(dir * 66, -73);
     c.rotate(dir * 0.85);
-    roundRect(c, -26, -8, 52, 16, 7); c.fill();
+    roundRect(c, -30, -9, 60, 18, 8); c.fill();
     c.restore();
   }
-  setFont(c, '700', 54, FONT_DISPLAY, '2px');
-  c.fillStyle = 'rgba(23,54,92,0.22)';
+  setFont(c, '700', 62, FONT_DISPLAY, '2px');
+  c.fillStyle = 'rgba(23,54,92,0.26)';
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillText('B&B', 0, 4);
   c.textBaseline = 'alphabetic';
@@ -173,7 +238,8 @@ function drawCenterCrest(c) {
 function drawHouseAndLines(c) {
   const { teeX, teeY, houseR, buttonR } = SHEET;
 
-  // House rings, painted under the ice: soft edges, classic colours.
+  // House rings, painted under the ice: soft edges, classic colours,
+  // each band shaded like light falling into a shallow bowl.
   const ringCols = [COL.ringBlue, COL.ringWhite, COL.ringRed];
   for (let i = 0; i < 3; i++) {
     c.save();
@@ -183,6 +249,12 @@ function drawHouseAndLines(c) {
     c.beginPath(); c.arc(teeX, teeY, houseR[i], 0, TAU); c.fill();
     c.restore();
   }
+  const bowl = c.createRadialGradient(teeX - 26, teeY - 30, 12, teeX, teeY, houseR[0] + 8);
+  bowl.addColorStop(0, 'rgba(255,255,255,0.20)');
+  bowl.addColorStop(0.62, 'rgba(255,255,255,0)');
+  bowl.addColorStop(1, 'rgba(10,32,60,0.20)');
+  c.fillStyle = bowl;
+  c.beginPath(); c.arc(teeX, teeY, houseR[0], 0, TAU); c.fill();
   c.fillStyle = COL.ringWhite;
   c.beginPath(); c.arc(teeX, teeY, buttonR, 0, TAU); c.fill();
   c.fillStyle = COL.ink;
@@ -255,15 +327,32 @@ function drawBoards(c) {
     ['HURRY HARD!', '#8a5a10', '#fff3d6'],
   ];
   const drawStrip = (y, flip) => {
+    // Backlit panels: a soft halo behind the strip, light spilling onto
+    // the ice in front of it — arena advertising, not flat paint.
+    c.save();
+    c.shadowColor = 'rgba(150,200,245,0.55)';
+    c.shadowBlur = 18;
     c.fillStyle = COL.boardWoodDark;
     c.fillRect(34, y, 1212, 26);
+    c.restore();
     c.fillStyle = COL.boardWood;
     c.fillRect(34, y + (flip ? 20 : 0), 1212, 6);
     const pw = 1212 / panels.length;
     panels.forEach(([text, bg, fg], i) => {
       const x = 34 + i * pw;
+      const pg = c.createLinearGradient(x, y, x, y + 26);
+      pg.addColorStop(0, bg);
+      pg.addColorStop(0.5, bg);
+      pg.addColorStop(1, 'rgba(0,0,0,0.35)');
       c.fillStyle = bg;
       c.fillRect(x + 3, y + 3, pw - 6, 20);
+      c.fillStyle = pg;
+      c.globalAlpha = 0.55;
+      c.fillRect(x + 3, y + 3, pw - 6, 20);
+      c.globalAlpha = 1;
+      // Glassy top edge on each panel.
+      c.fillStyle = 'rgba(255,255,255,0.20)';
+      c.fillRect(x + 3, y + 3, pw - 6, 4);
       c.fillStyle = fg;
       setFont(c, '800', 14, FONT_UI, '3px');
       c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -280,95 +369,156 @@ function drawBoards(c) {
 }
 
 // ---- stones ----------------------------------------------------------------
-// Drawn at STONE_VIS_R (a touch over the physics radius) with a bold
-// team-colour top ring, so a stone's team reads instantly in a thumbnail.
+// Drawn chunky at STONE_VIS_R with a bold team-colour top ring, glossy
+// granite and a fat handle, so a stone's team reads instantly in a
+// thumbnail. Fast stones trail motion streaks.
 function drawStone(c, s) {
   const team = TEAM[s.team];
   const R = STONE_VIS_R;
+  const speed = stoneSpeed(s);
   c.save();
   c.globalAlpha = s.fade;
-  // Soft shadow, offset like arena light from top-left.
-  c.fillStyle = 'rgba(18,42,70,0.34)';
+  // Motion streaks behind a travelling stone.
+  if (speed > 150) {
+    const ux = s.vx / speed, uy = s.vy / speed;
+    const len = clamp(speed * 0.34, 40, 130);
+    c.lineCap = 'round';
+    for (const [off, w, a] of [[-0.55, 5, 0.20], [0, 8, 0.30], [0.55, 5, 0.20]]) {
+      const px = -uy * off * R, py = ux * off * R;
+      const grad = c.createLinearGradient(
+        s.x + px, s.y + py, s.x + px - ux * len, s.y + py - uy * len);
+      grad.addColorStop(0, `rgba(255,255,255,${a})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      c.strokeStyle = grad;
+      c.lineWidth = w;
+      c.beginPath();
+      c.moveTo(s.x + px - ux * R * 0.7, s.y + py - uy * R * 0.7);
+      c.lineTo(s.x + px - ux * (R * 0.7 + len), s.y + py - uy * (R * 0.7 + len));
+      c.stroke();
+    }
+  }
+  // Two-layer shadow: wide soft pool plus a tight contact shadow.
+  c.fillStyle = 'rgba(18,42,70,0.20)';
   c.beginPath();
-  c.ellipse(s.x + 4, s.y + 6, R * 1.04, R * 0.94, 0, 0, TAU);
+  c.ellipse(s.x + 6, s.y + 9, R * 1.22, R * 1.05, 0, 0, TAU);
   c.fill();
-  // Granite body.
-  const g = c.createRadialGradient(s.x - 6, s.y - 7, 2, s.x, s.y, R + 2);
-  g.addColorStop(0, COL.graniteLight);
-  g.addColorStop(0.55, COL.graniteMid);
+  c.fillStyle = 'rgba(14,34,58,0.38)';
+  c.beginPath();
+  c.ellipse(s.x + 3.5, s.y + 5.5, R * 1.03, R * 0.93, 0, 0, TAU);
+  c.fill();
+  // Granite body with a lit shoulder.
+  const g = c.createRadialGradient(s.x - R * 0.42, s.y - R * 0.48, 2, s.x, s.y, R + 2);
+  g.addColorStop(0, '#dde5ec');
+  g.addColorStop(0.38, COL.graniteLight);
+  g.addColorStop(0.72, COL.graniteMid);
   g.addColorStop(1, COL.graniteDark);
   c.fillStyle = g;
   c.beginPath(); c.arc(s.x, s.y, R, 0, TAU); c.fill();
+  // Bevel: bright top rim, dark lower rim — a polished, rounded edge.
+  c.lineWidth = 3;
+  c.strokeStyle = 'rgba(255,255,255,0.75)';
+  c.beginPath(); c.arc(s.x, s.y, R - 1.6, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
+  c.strokeStyle = 'rgba(24,36,48,0.65)';
+  c.beginPath(); c.arc(s.x, s.y, R - 1.6, Math.PI * 0.08, Math.PI * 0.92); c.stroke();
   // Running band (the polished ring the stone slides on).
-  c.strokeStyle = 'rgba(40,52,64,0.6)';
-  c.lineWidth = 2.8;
-  c.beginPath(); c.arc(s.x, s.y, R - 1.8, 0, TAU); c.stroke();
+  c.strokeStyle = 'rgba(40,52,64,0.55)';
+  c.lineWidth = 2.6;
+  c.beginPath(); c.arc(s.x, s.y, R - 4.4, 0, TAU); c.stroke();
   // Granite speckle, fixed per stone so it rotates with the handle.
   const rand = makeRng(s.seed || 7);
   c.save();
   c.beginPath(); c.arc(s.x, s.y, R - 3, 0, TAU); c.clip();
   c.translate(s.x, s.y); c.rotate(s.angle);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 52; i++) {
     const a = rand() * TAU, r = rand() * (R - 4);
-    c.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.38)' : 'rgba(30,40,52,0.38)';
-    c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 0.9 + rand() * 1.1, 0, TAU); c.fill();
+    c.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.42)' : 'rgba(30,40,52,0.42)';
+    c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 0.9 + rand() * 1.5, 0, TAU); c.fill();
   }
   c.restore();
-  // Team-colour top ring around the handle mount.
+  // Team-colour top ring around the handle mount: the thumbnail signal.
+  c.strokeStyle = team.dark;
+  c.lineWidth = 6.4;
+  c.beginPath(); c.arc(s.x, s.y, R * 0.56, 0, TAU); c.stroke();
   c.strokeStyle = team.color;
-  c.lineWidth = 3.4;
-  c.beginPath(); c.arc(s.x, s.y, R * 0.52, 0, TAU); c.stroke();
-  c.strokeStyle = 'rgba(255,255,255,0.55)';
-  c.lineWidth = 1.2;
-  c.beginPath(); c.arc(s.x, s.y, R * 0.52 + 2.4, 0, TAU); c.stroke();
+  c.lineWidth = 4.6;
+  c.beginPath(); c.arc(s.x, s.y, R * 0.56, 0, TAU); c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.6)';
+  c.lineWidth = 1.3;
+  c.beginPath(); c.arc(s.x, s.y, R * 0.56 + 3.4, 0, TAU); c.stroke();
+  // Specular highlight: wet granite under arena lights.
+  c.save();
+  c.translate(s.x - R * 0.4, s.y - R * 0.46);
+  c.rotate(-0.6);
+  const spec = c.createRadialGradient(0, 0, 0, 0, 0, R * 0.52);
+  spec.addColorStop(0, 'rgba(255,255,255,0.85)');
+  spec.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = spec;
+  c.beginPath(); c.ellipse(0, 0, R * 0.52, R * 0.3, 0, 0, TAU); c.fill();
+  c.restore();
   // Gooseneck handle in team colour, turning with the stone.
   c.translate(s.x, s.y);
   c.rotate(s.angle);
-  c.fillStyle = 'rgba(18,42,70,0.38)';
-  roundRect(c, -12.5, -2.4, 25, 7.6, 3.8); c.fill();          // handle shadow
-  const hg = c.createLinearGradient(0, -7, 0, 5);
+  c.fillStyle = 'rgba(18,42,70,0.42)';
+  roundRect(c, -15, -2.6, 30, 9.4, 4.7); c.fill();           // handle shadow
+  const hg = c.createLinearGradient(0, -8.5, 0, 6);
   hg.addColorStop(0, team.color);
   hg.addColorStop(1, team.dark);
   c.fillStyle = hg;
-  roundRect(c, -13, -5.4, 26, 7.8, 3.9); c.fill();            // grip bar
-  c.fillStyle = 'rgba(255,255,255,0.5)';
-  roundRect(c, -13, -5.4, 26, 2.8, 1.4); c.fill();            // grip highlight
+  roundRect(c, -15.5, -6.8, 31, 9.6, 4.8); c.fill();         // grip bar
+  c.fillStyle = 'rgba(255,255,255,0.55)';
+  roundRect(c, -15.5, -6.8, 31, 3.4, 1.7); c.fill();         // grip highlight
   c.fillStyle = team.dark;
-  c.beginPath(); c.arc(0, 0, 4.2, 0, TAU); c.fill();          // centre bolt
-  c.fillStyle = 'rgba(255,255,255,0.75)';
-  c.beginPath(); c.arc(-1.2, -1.4, 1.5, 0, TAU); c.fill();
+  c.beginPath(); c.arc(0, 0, 5, 0, TAU); c.fill();           // centre bolt
+  c.fillStyle = 'rgba(255,255,255,0.8)';
+  c.beginPath(); c.arc(-1.5, -1.7, 1.8, 0, TAU); c.fill();
   c.restore();
 }
 
 // ---- people ----------------------------------------------------------------
-// Flat "club token" figures: jacket in team colour, cap, broom in hand.
+// Flat "club token" figures, chunky enough to read at thumbnail size:
+// jacket in team colour with stripe and scarf, cap, slider shoes.
 function drawFigure(c, x, y, team, opts = {}) {
   const t = TEAM[team];
   const lean = opts.lean || 0;
-  const scale = opts.scale || 1.18;
+  const scale = opts.scale || 1.34;
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
-  c.fillStyle = 'rgba(18,42,70,0.28)';
-  c.beginPath(); c.ellipse(2, 16, 13, 4.6, 0, 0, TAU); c.fill();
+  c.fillStyle = 'rgba(18,42,70,0.30)';
+  c.beginPath(); c.ellipse(2.5, 18, 15, 5.2, 0, 0, TAU); c.fill();
   c.rotate(lean);
   // Legs / slider shoe.
   c.fillStyle = '#22344a';
-  roundRect(c, -7.5, 4, 6, 13, 2.6); c.fill();
-  roundRect(c, 1.5, 4, 6, 13, 2.6); c.fill();
-  // Jacket.
-  const jg = c.createLinearGradient(0, -14, 0, 8);
+  roundRect(c, -8.5, 4, 7, 15, 3); c.fill();
+  roundRect(c, 1.5, 4, 7, 15, 3); c.fill();
+  c.fillStyle = '#101f33';
+  roundRect(c, -9.5, 16.5, 9, 4, 2); c.fill();
+  roundRect(c, 0.5, 16.5, 9, 4, 2); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.85)';
+  c.fillRect(-9.5, 19.6, 9, 1.4);                             // slider sole
+  // Jacket, shaded, with zipper and chest stripe.
+  const jg = c.createLinearGradient(-11, -16, 11, 9);
   jg.addColorStop(0, t.color); jg.addColorStop(1, t.dark);
   c.fillStyle = jg;
-  roundRect(c, -9.5, -14, 19, 21, 7); c.fill();
-  c.fillStyle = 'rgba(255,255,255,0.85)';
-  c.fillRect(-9.5, -3.5, 19, 3);                              // jacket stripe
+  roundRect(c, -11, -16, 22, 24, 8); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(c, -11, -16, 8, 24, 8); c.fill();                 // lit side
+  c.fillStyle = 'rgba(255,255,255,0.9)';
+  c.fillRect(-11, -4, 22, 3.4);                               // jacket stripe
+  c.fillStyle = 'rgba(10,24,42,0.45)';
+  c.fillRect(-0.9, -16, 1.8, 24);                             // zipper
+  // Scarf in the dark team shade.
+  c.fillStyle = t.dark;
+  roundRect(c, -6.5, -17.5, 13, 5, 2.5); c.fill();
+  c.fillRect(3.5, -13, 4.4, 9);
   // Head + cap.
   c.fillStyle = '#eec39c';
-  c.beginPath(); c.arc(0, -19.5, 6.4, 0, TAU); c.fill();
+  c.beginPath(); c.arc(0, -22, 7.2, 0, TAU); c.fill();
   c.fillStyle = t.dark;
-  c.beginPath(); c.arc(0, -21.5, 6.6, Math.PI, 0); c.fill();
-  c.fillRect(opts.faceLeft ? -11 : 3, -22.5, 8, 2.6);         // cap brim
+  c.beginPath(); c.arc(0, -24.2, 7.4, Math.PI, 0); c.fill();
+  c.fillRect(opts.faceLeft ? -12.5 : 3.5, -25.2, 9, 3);       // cap brim
+  c.fillStyle = t.color;
+  c.beginPath(); c.arc(0, -31, 2, 0, TAU); c.fill();          // cap button
   c.restore();
 }
 
@@ -383,32 +533,55 @@ function drawBroom(c, stone, intensity, time) {
   for (const side of [1, -1]) {
     // Brush head just ahead of the stone, offset to this sweeper's side,
     // scrubbing side to side (the two heads work out of phase).
-    const wiggle = Math.sin(time * 26 + (side > 0 ? 0 : Math.PI)) * 12 * intensity;
-    const bx = stone.x + ux * (STONE_VIS_R + 20) - uy * (side * 15 + wiggle);
-    const by = stone.y + uy * (STONE_VIS_R + 20) + ux * (side * 15 + wiggle);
+    const wiggle = Math.sin(time * 26 + (side > 0 ? 0 : Math.PI)) * 13 * intensity;
+    const bx = stone.x + ux * (STONE_VIS_R + 24) - uy * (side * 17 + wiggle);
+    const by = stone.y + uy * (STONE_VIS_R + 24) + ux * (side * 17 + wiggle);
     c.save();
     c.translate(bx, by);
     c.rotate(Math.atan2(uy, ux) + Math.PI / 2);
     c.fillStyle = 'rgba(18,42,70,0.32)';
-    roundRect(c, -21, -3, 42, 11, 5); c.fill();
-    c.fillStyle = team.color;
-    roundRect(c, -22, -7, 44, 11, 5); c.fill();
+    roundRect(c, -26, -3, 52, 13, 6); c.fill();
+    const bg = c.createLinearGradient(0, -8, 0, 6);
+    bg.addColorStop(0, team.color);
+    bg.addColorStop(1, team.dark);
+    c.fillStyle = bg;
+    roundRect(c, -27, -8.5, 54, 13, 6); c.fill();
     c.fillStyle = 'rgba(255,255,255,0.55)';
-    c.fillRect(-22, -7, 44, 3.6);
-    // Bristles.
+    c.fillRect(-27, -8.5, 54, 4.2);
+    // Bristles, splayed by the scrubbing.
     c.strokeStyle = 'rgba(240,230,200,0.95)';
-    c.lineWidth = 1.9;
-    for (let i = -18; i <= 18; i += 6) {
-      c.beginPath(); c.moveTo(i, 4); c.lineTo(i + Math.sin(time * 26 + (side > 0 ? 0 : Math.PI)) * 3, 11); c.stroke();
+    c.lineWidth = 2.1;
+    for (let i = -22; i <= 22; i += 5.5) {
+      c.beginPath(); c.moveTo(i, 4.5);
+      c.lineTo(i + Math.sin(time * 26 + (side > 0 ? 0 : Math.PI)) * 3.6, 13.5); c.stroke();
     }
     c.restore();
-    // Handle up to the sweeper's hands; sweeper runs alongside the stone.
-    const sx = stone.x - uy * side * 52 + ux * 8;
-    const sy = stone.y + ux * side * 52 + uy * 8;
+    // Sweeper runs alongside the stone, leaning into the brush.
+    const sx = stone.x - uy * side * 68 + ux * 10;
+    const sy = stone.y + ux * side * 68 + uy * 10;
+    // Handle from brush head up to the hands.
     c.strokeStyle = '#8a6a42';
-    c.lineWidth = 4; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(bx, by); c.lineTo(sx, sy - 10); c.stroke();
-    drawFigure(c, sx, sy, stone.team, { lean: 0.16 * side });
+    c.lineWidth = 4.6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(bx, by); c.lineTo(sx, sy - 14); c.stroke();
+    c.strokeStyle = team.dark;
+    c.lineWidth = 5.4;
+    c.beginPath();
+    c.moveTo(lerp(bx, sx, 0.62), lerp(by, sy - 14, 0.62));
+    c.lineTo(sx, sy - 14);
+    c.stroke();                                               // grip wrap
+    drawFigure(c, sx, sy, stone.team, { lean: 0.18 * side });
+    // Arms reaching down the handle: shoulder to two grip points.
+    c.strokeStyle = team.dark;
+    c.lineWidth = 7.5; c.lineCap = 'round';
+    for (const f of [0.78, 0.55]) {
+      const gx = lerp(bx, sx, f), gy = lerp(by, sy - 14, f);
+      c.beginPath();
+      c.moveTo(sx + side * 3, sy - 16);
+      c.lineTo(gx, gy);
+      c.stroke();
+      c.fillStyle = '#eec39c';
+      c.beginPath(); c.arc(gx, gy, 3.6, 0, TAU); c.fill();    // hand
+    }
     if (side < 0) lead = { x: sx, y: sy }; // pill rides above the top sweeper, clear of the stone
   }
   return lead;
@@ -424,9 +597,9 @@ function drawTrails(c) {
     // Swept ice is polished and wet-looking: a glossy blue ribbon with a
     // bright core, readable against the pale sheet.
     for (const [w, style] of [
-      [46, `rgba(115,175,230,${0.40 * a})`],
-      [28, `rgba(195,228,250,${0.56 * a})`],
-      [13, `rgba(255,255,255,${0.80 * a})`],
+      [31, `rgba(115,175,230,${0.34 * a})`],
+      [19, `rgba(195,228,250,${0.50 * a})`],
+      [9, `rgba(255,255,255,${0.76 * a})`],
     ]) {
       c.strokeStyle = style;
       c.lineWidth = w;
@@ -468,6 +641,46 @@ function drawParticles(c) {
   c.globalAlpha = 1;
 }
 
+// Stone-contact burst: an expanding shock ring, radiating ice shards and a
+// flash core. Age 0 is the crack of contact; gone by ~0.45s.
+function drawImpact(c) {
+  const im = G.impact;
+  if (!im || im.age > 0.45) return;
+  const t = im.age / 0.45;
+  const fade = 1 - t;
+  c.save();
+  c.translate(im.x, im.y);
+  // Flash core.
+  const core = c.createRadialGradient(0, 0, 0, 0, 0, 26 + t * 24);
+  core.addColorStop(0, `rgba(255,255,255,${0.8 * fade})`);
+  core.addColorStop(0.5, `rgba(200,230,255,${0.36 * fade})`);
+  core.addColorStop(1, 'rgba(200,230,255,0)');
+  c.fillStyle = core;
+  c.beginPath(); c.arc(0, 0, 26 + t * 24, 0, TAU); c.fill();
+  // Shock ring.
+  c.strokeStyle = `rgba(255,255,255,${0.75 * fade})`;
+  c.lineWidth = 3.2 * fade + 0.6;
+  c.beginPath(); c.arc(0, 0, 14 + t * 58, 0, TAU); c.stroke();
+  c.strokeStyle = `rgba(150,205,250,${0.5 * fade})`;
+  c.lineWidth = 6 * fade + 0.6;
+  c.beginPath(); c.arc(0, 0, 11 + t * 44, 0, TAU); c.stroke();
+  // Ice shards flying off the contact point (deterministic directions).
+  const rand = makeRng(im.seed || 5);
+  c.lineCap = 'round';
+  for (let i = 0; i < 20; i++) {
+    const a = rand() * TAU;
+    const reach = (22 + rand() * 52) * (0.35 + t * 0.85);
+    const x0 = Math.cos(a) * reach * 0.55, y0 = Math.sin(a) * reach * 0.55;
+    const x1 = Math.cos(a) * reach, y1 = Math.sin(a) * reach;
+    c.strokeStyle = `rgba(120,190,240,${0.95 * fade})`;
+    c.lineWidth = 1.4 + rand() * 1.8;
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    c.fillStyle = `rgba(255,255,255,${0.95 * fade})`;
+    c.beginPath(); c.arc(x1, y1, 1.2 + rand() * 1.9, 0, TAU); c.fill();
+  }
+  c.restore();
+}
+
 // ---- HUD: the scoreboard capsule -------------------------------------------
 // Dark translucent capsule, team dots, big tabular scores, end and hammer
 // in the middle — glanceable in a thumbnail, which is how it gets judged.
@@ -500,11 +713,22 @@ function drawHud(c) {
   c.save();
   c.shadowColor = 'rgba(0,0,0,0.45)';
   c.shadowBlur = 18; c.shadowOffsetY = 5;
-  c.fillStyle = COL.hudBg;
+  const hg = c.createLinearGradient(0, y, 0, y + h);
+  hg.addColorStop(0, 'rgba(22,48,80,0.90)');
+  hg.addColorStop(1, 'rgba(6,18,36,0.88)');
+  c.fillStyle = hg;
   roundRect(c, x, y, w, h, 18); c.fill();
   c.restore();
   c.strokeStyle = COL.hudEdge; c.lineWidth = 1.4;
   roundRect(c, x, y, w, h, 18); c.stroke();
+  // Team-colour end bars: red left, amber right, clipped to the capsule.
+  c.save();
+  roundRect(c, x, y, w, h, 18); c.clip();
+  c.fillStyle = COL.red; c.fillRect(x, y, 7, h);
+  c.fillStyle = COL.amber; c.fillRect(x + w - 7, y, 7, h);
+  c.fillStyle = 'rgba(255,255,255,0.10)';
+  c.fillRect(x, y, w, 3);
+  c.restore();
 
   const midX = x + w / 2;
   // Team blocks.
@@ -724,6 +948,45 @@ function drawAimPreview(c) {
     c.fillText(label, s.x, s.y - STONE_VIS_R - 20.5);
   }
   c.restore();
+
+  // The skip's called shot, read off the same simulation the preview
+  // draws: what this line and weight would do, named like a real call.
+  const rest = sim.stone;
+  let call;
+  if (sim.firstHit) call = 'TAKEOUT';
+  else if (!rest.inPlay && rest.x > SHEET.backX) call = 'THROUGH THE HOUSE';
+  else if (!rest.inPlay) call = 'SHORT — HOG LINE';
+  else if (inHouse(rest)) call = distToButton(rest) < 42 ? 'DRAW TO THE BUTTON' : 'DRAW TO THE HOUSE';
+  else if (rest.x > SHEET.hogX) call = 'GUARD';
+  else call = 'SHORT — HOG LINE';
+  const sub = `CURL ${G.aim.curl < 0 ? 'LEFT' : 'RIGHT'}` +
+    (G.aim.charging ? ` · WEIGHT ${Math.round(G.aim.power)}` : ' · HOLD TO SET WEIGHT');
+  c.save();
+  setFont(c, '800', 21, FONT_UI, '1.2px');
+  const callW = c.measureText(call).width;
+  setFont(c, '700', 11.5, FONT_UI, '1.6px');
+  const chipW = Math.max(callW, c.measureText(sub).width) + 36;
+  const chipX = 72, chipY = 196;
+  c.shadowColor = 'rgba(0,0,0,0.4)';
+  c.shadowBlur = 14; c.shadowOffsetY = 4;
+  c.fillStyle = 'rgba(8,22,40,0.88)';
+  roundRect(c, chipX, chipY, chipW, 66, 14); c.fill();
+  c.shadowBlur = 0; c.shadowOffsetY = 0;
+  c.strokeStyle = 'rgba(232,179,75,0.65)'; c.lineWidth = 1.3;
+  roundRect(c, chipX, chipY, chipW, 66, 14); c.stroke();
+  c.fillStyle = COL.red;
+  c.fillRect(chipX, chipY + 10, 5, 46);
+  c.textAlign = 'left';
+  setFont(c, '800', 10.5, FONT_UI, '2.6px');
+  c.fillStyle = COL.gold;
+  c.fillText('CALLED SHOT', chipX + 18, chipY + 21);
+  setFont(c, '800', 21, FONT_UI, '1.2px');
+  c.fillStyle = '#ffffff';
+  c.fillText(call, chipX + 18, chipY + 46);
+  setFont(c, '700', 11.5, FONT_UI, '1.6px');
+  c.fillStyle = 'rgba(200,222,245,0.85)';
+  c.fillText(sub, chipX + 18, chipY + 61);
+  c.restore();
 }
 
 // ---- banners & toasts --------------------------------------------------------
@@ -840,6 +1103,10 @@ function drawTitle(c, mouse) {
   setFont(c, '700', 17, FONT_UI, '3.4px');
   c.fillStyle = 'rgba(232,242,252,0.95)';
   c.fillText('A CURLING DUEL · 4 ENDS · YOU VS THE CPU', x + 2, ty - 34);
+  // Feature line: what is actually simulated, in one breath.
+  setFont(c, '800', 12.5, FONT_UI, '2.2px');
+  c.fillStyle = 'rgba(232,179,75,0.92)';
+  c.fillText('REAL CURL PHYSICS · SWEEP TO CARRY · CPU SKIP AI · HAMMER RULES', x + 2, ty - 8);
 
   // Play + difficulty.
   const inBtn = (bx, by, bw, bh) => mouse.x >= bx && mouse.x <= bx + bw && mouse.y >= by && mouse.y <= by + bh;
